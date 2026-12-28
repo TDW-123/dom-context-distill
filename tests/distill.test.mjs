@@ -25,3 +25,46 @@ test('strips scripts, styles, SVGs, and Tailwind classes achieving ~85%+ reducti
   const cjs = require('../dist/index.cjs');
   assert.equal(cjs.distillHtml('<div><p>Hi</p></div>').output, 'Hi');
 });
+
+test('preserves link destinations and escaped pipes in simple table cells', () => {
+  const output = distillHtml('<table><tr><th>Resource</th><th>Note</th></tr>' +
+    '<tr><td><a href="/help">Help</a></td><td>A | B</td></tr></table>').output;
+  assert.equal(output, '| Resource | Note |\n| --- | --- |\n| [Help](/help) | A \\| B |');
+});
+
+test('spanning cells retain the existing flattened fallback', () => {
+  for (const attribute of ['colspan="2"', 'rowspan="2"']) {
+    const output = distillHtml(`<table><tr><th ${attribute}>Name</th><th>Value</th></tr>` +
+      '<tr><td>One</td><td>Two</td></tr></table>').output;
+    assert.equal(output, 'Name\nValue\nOne\nTwo');
+    assert.doesNotMatch(output, /\| --- \|/);
+  }
+});
+
+test('captioned tables retain caption content through the existing fallback', () => {
+  const output = distillHtml('<table><caption>Inventory summary</caption>' +
+    '<tr><th>Item</th><th>Color</th></tr><tr><td>Cube</td><td>Blue</td></tr></table>').output;
+  assert.match(output, /Inventory summary/);
+  assert.match(output, /Item\nColor\nCube\nBlue/);
+  assert.doesNotMatch(output, /\| --- \|/);
+});
+
+test('converts a simple table to ordered Markdown without changing surrounding content', () => {
+  const before = '<h1>Inventory</h1><p>Items below</p>';
+  const after = '<p>End of list</p><a href="/help">Help</a>';
+  const table = '<table><thead><tr><th>Item</th><th>Color</th></tr></thead>' +
+    '<tbody><tr><td>Cube</td><td>Blue &#124; Green</td></tr><tr><td>Sphere</td><td></td></tr></tbody></table>';
+  const output = distillHtml(before + table + after).output;
+  const prefix = distillHtml(before).output;
+  const suffix = distillHtml(after).output;
+
+  assert.ok(output.startsWith(`${prefix}\n`));
+  assert.ok(output.endsWith(`\n${suffix}`));
+  const rows = output.slice(prefix.length, -suffix.length).trim().split('\n');
+  assert.deepEqual(rows, [
+    '| Item | Color |',
+    '| --- | --- |',
+    '| Cube | Blue \\| Green |',
+    '| Sphere | |',
+  ]);
+});
